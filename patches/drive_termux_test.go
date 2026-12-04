@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,15 @@ import (
 
 	"tailscale.com/drive"
 )
+
+func init() {
+	// Termux may duplicate the executable in argv[1]. The daemon has the
+	// fix_args_android.go workaround; test binaries need the same treatment
+	// so testing's -test.run and -test.timeout flags are actually parsed.
+	if runtime.GOOS == "android" && len(os.Args) > 1 && os.Args[1] == os.Args[0] {
+		os.Args = append(os.Args[:1], os.Args[2:]...)
+	}
+}
 
 func newTermuxTestFS(t *testing.T) *termuxFileSystemForRemote {
 	t.Helper()
@@ -154,6 +164,33 @@ func TestTermuxRejectsRoot(t *testing.T) {
 	if s, err := newTermuxFileSystemForRemote(t.Logf, 0); err == nil {
 		s.Close()
 		t.Fatal("root file server accepted")
+	}
+}
+
+func TestTermuxAndroidAppIdentity(t *testing.T) {
+	if runtime.GOOS != "android" {
+		t.Skip("requires the Android app sandbox")
+	}
+	// Unlike the host fixtures, exercise the production constructor, real
+	// effective UID, and Android policy without upstream's test override.
+	previous := drive.DisallowShareAs
+	drive.DisallowShareAs = false
+	defer func() { drive.DisallowShareAs = previous }()
+	fs, err := NewTermuxFileSystemForRemote(t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fs.Close()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "identity.txt"), []byte("app sandbox"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fs.SetShares([]*drive.Share{{Name: "device", Path: dir}})
+	r := httptest.NewRequest("GET", "http://taildrive/device/identity.txt", nil)
+	w := httptest.NewRecorder()
+	fs.ServeHTTPWithPerms(drive.Permissions{"device": drive.PermissionReadOnly}, w, r)
+	if w.Code != http.StatusOK || w.Body.String() != "app sandbox" {
+		t.Fatalf("app UID %d: %d %s", os.Geteuid(), w.Code, w.Body.String())
 	}
 }
 
