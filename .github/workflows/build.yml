@@ -2,6 +2,9 @@ name: Build and Release Tailscale for Termux (Android 11+)
 
 on:
   push:
+    # Temporary build trigger for the Taildrive feature branch.
+    branches:
+      - 'feat/termux-taildrive'
     tags:
       - 'v*'
   # Build (but never publish) on PRs. The repository had no PR check at all,
