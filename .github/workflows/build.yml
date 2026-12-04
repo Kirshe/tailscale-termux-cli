@@ -15,12 +15,20 @@ on:
         description: 'Tailscale Version (e.g., v1.106.0)'
         required: true
         default: 'v1.106.0'
+      publish:
+        description: 'Publish a GitHub release (leave off for feature-branch builds)'
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       ts_version:
         description: 'Tailscale Version (e.g., v1.106.0)'
         required: true
         type: string
+      publish:
+        description: 'Publish a GitHub release after building'
+        type: boolean
+        default: true
 
 jobs:
   build:
@@ -162,18 +170,17 @@ jobs:
           ls -la release_assets/
           cat release_assets/SHA256SUMS
 
-      # A reusable workflow inherits the CALLER's event, so on the nightly
-      # check-updates run github.event_name is "schedule" and github.ref is
-      # "refs/heads/main" -- every disjunct of the old condition was false and
-      # the release step silently skipped while the job still reported success.
-      # inputs.ts_version is populated on both workflow_call and
-      # workflow_dispatch, and empty on a tag push.
+      # Manual feature-branch builds default to downloadable artifacts. Tag
+      # pushes and the nightly reusable-workflow caller still publish releases.
+      # Reusable workflows inherit the caller's event, so use their publish
+      # input rather than checking for a workflow_call event name.
       - name: Decide whether to publish
         id: gate
         env:
           TS_VERSION_INPUT: ${{ inputs.ts_version }}
+          PUBLISH_RELEASE: ${{ inputs.publish }}
         run: |
-          if [ -n "$TS_VERSION_INPUT" ] || [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; then
+          if { [ "$GITHUB_EVENT_NAME" = "push" ] && [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; } || { [ "$PUBLISH_RELEASE" = "true" ] && [ -n "$TS_VERSION_INPUT" ]; }; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
             echo "publish=false" >> "$GITHUB_OUTPUT"
