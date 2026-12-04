@@ -17,9 +17,10 @@ This project provides a patched version of the official Tailscale CLI (`tailscal
 >
 > * **It finds every interface, not just one.** `androidbin` discovers addresses by opening an outbound UDP socket and reading back the source address the kernel picked — one address per family, from the default route only. The [Termux Go patches](patches/go/) this project builds with enumerate the real interface list instead. Measured on a device, same version, same minute: upstream saw one synthetic interface, this build saw five and a global IPv6. [The numbers and the caveats](patches/go/README.md#what-this-is-actually-worth) are written down.
 > * **The SOCKS5 proxy asks for a password.** `socks5.Server` has `Username`/`Password` fields that `cmd/tailscaled` never sets, so a plain upstream `--socks5-server` is open to every app on the device. See [below](#-the-socks5-proxy-read-this-once).
+> * **Experimental Taildrive hosting on Android.** This build shares Termux-accessible directories using the app's UID, without desktop user impersonation. Official Android clients can access shares but cannot host them. See [Taildrive](#taildrive-hosting-experimental).
 > * **Packaging**: `.deb` and pacman packages, the `termux-services` integration, the helper commands.
 >
-> The first of those is the only real reason to keep patching, and it is a patch to *Go*, not to Tailscale. Once upstream enumerates interfaces properly — or Termux's own `tailscale` package lands — this repository becomes packaging only, and then an archive.
+> Interface discovery and Android Taildrive hosting still need patches. Once upstream covers both — or Termux's own `tailscale` package lands with equivalent support — this repository can become packaging only, and then an archive.
 
 ---
 
@@ -81,6 +82,7 @@ tailscale up
 4. **Auto-Start Daemon**: The `tailscale-cli` wrapper starts `tailscaled` if it is not running. (The bare `tailscale` binary only gets the socket path filled in — start the daemon yourself, or use the service.)
 5. **Runit (`termux-services`) Integration**: Background service management, started when a Termux session opens.
 6. **Authenticated SOCKS5 proxy**: credentials are generated for you on first start — see below.
+7. **Experimental Taildrive hosting**: share directories accessible to Termux with your tailnet, subject to Taildrive grants.
 
 ---
 
@@ -154,6 +156,58 @@ You can use standard `tailscale` commands or the `tailscale-cli` wrapper interch
 
 ---
 
+## Taildrive hosting (experimental)
+
+This build enables `tailscale drive share` on Android without root. The file
+server runs inside `tailscaled` as Termux's app UID. It retains upstream
+Taildrive permissions and a secret token on its internal loopback server.
+Root execution is refused for this file server; other daemon features remain
+available. This is an experimental extension, not official Android support.
+
+First enable Taildrive in your tailnet policy. For example, this permits members
+to share directories and access their own devices' shares:
+
+```json
+"nodeAttrs": [
+  { "target": ["autogroup:member"], "attr": ["drive:share", "drive:access"] }
+],
+"grants": [
+  {
+    "src": ["autogroup:member"],
+    "dst": ["autogroup:self"],
+    "app": { "tailscale.com/cap/drive": [{ "shares": ["*"], "access": "rw" }] }
+  }
+]
+```
+
+Merge these entries into your existing policy; use `"ro"` for read-only access.
+See the [upstream Taildrive guide](https://tailscale.com/docs/features/taildrive)
+for other sharing policies, including tagged devices.
+
+```bash
+mkdir -p "$HOME/taildrive-test"
+echo hello > "$HOME/taildrive-test/hello.txt"
+tailscale drive share docs "$HOME/taildrive-test"
+tailscale drive list
+# Remove the share when finished:
+tailscale drive unshare docs
+```
+
+On an authorized peer, open `http://100.100.100.100:8080` with a WebDAV client
+and browse `/<tailnet>/<machine>/docs/`. Termux's userspace networking still
+requires a proxy to reach that address from ordinary local apps; this patch
+does not install system routes or a separate local WebDAV bridge.
+
+Start with a disposable directory in Termux's home. Shared storage requires
+`termux-setup-storage` and Android permission; other apps' private directories
+remain inaccessible. Share definitions persist across daemon restarts. Do not
+share directories containing credentials or daemon state.
+
+If sharing fails, include the command, full error, and `tailscaled-log` output
+in an issue. Successful initialization logs
+`termux-taildrive: serving as app UID ...`. A missing `drive:share` attribute
+still returns a policy error; the patch does not bypass tailnet authorization.
+
 ## ⚙️ Managing the Background Service
 
 The background daemon is managed via `termux-services` (runit) or helper commands:
@@ -213,6 +267,7 @@ Changes apply on the next daemon restart (`sv restart tailscaled`, or `tailscale
 Worth knowing before you put this on a tailnet you do not own:
 
 * **Reported identity**: the daemon reports itself to the control plane as `App=tailscale-cli`, `DeviceModel=Termux`. This avoids mobile-specific client policies. Tailnet admins relying on client type for posture rules should know this node reports as a CLI client.
+* **Taildrive hosting**: this build can serve explicitly shared directories as Termux's app UID. Sharing requires `drive:share` and peer grants; no directories are shared automatically.
 
 That is the whole list. Interface discovery and DNS used to be patched here too; they are not any more. DNS is Tailscale's own `feature/androiddns` as of 1.104.0, and interface discovery comes from the [Go toolchain patches](patches/go/) rather than from any change to Tailscale's code.
 
@@ -251,7 +306,20 @@ If you have Go installed in Termux, you can build from source:
 Two build-time guards worth knowing about:
 
 * **The upstream tarball is checksummed.** `checksums/<version>.sha256` pins the SHA-256 of Tailscale's source archive, verified before anything is unpacked, compiled or run. A version with no pin yet is recorded and reported so you can commit it; set `TS_REQUIRE_CHECKSUM=1` to make an unpinned version a hard failure instead.
-* **The binary is checked for the patches.** After every compile `build.sh` greps `tailscaled` for three markers — the Termux resolv.conf path, which only appears if the Go toolchain carried the patches, plus the hostinfo and SOCKS5-auth ones — and fails if any is missing. A `//go:build` tag that stops matching produces no warning anywhere, which is exactly how three architectures once shipped unpatched.
+* **The binary is checked for the patches.** After every compile `build.sh` checks for the Termux resolv.conf, hostinfo, SOCKS5-auth, and Taildrive markers, and fails if any is missing. A `//go:build` tag that stops matching produces no warning anywhere, which is exactly how three architectures once shipped unpatched.
+
+Taildrive uses the `ts_termux` build tag. To run its regression tests and
+upstream WebDAV tests on a development host, provide a disposable unpacked
+Tailscale source tree (the command patches it):
+
+```bash
+bash scripts/test-taildrive.sh /path/to/tailscale-source
+```
+
+This requires Go compatible with that source version and a C compiler for
+the race detector. CI runs these tests once per architecture matrix. On-device
+validation must additionally cover remote read/write, read-only and unauthorized
+peers, rename/removal, and restoration after a daemon restart.
 
 > [!NOTE]
 > All four architectures are built as `GOOS=android` with `-buildmode=pie`, using a Go toolchain patched with [Termux's own standard-library fixes](patches/go/) — which is what makes `net.Interfaces()` and DNS work on Android at all. Cross-compiling `arm`, `i686` and `x86_64` needs an Android NDK for the C compiler (Go refuses `GOOS=android` without cgo on those); `aarch64` does not. Building **on** a phone needs neither: Termux's own Go already carries the patches.

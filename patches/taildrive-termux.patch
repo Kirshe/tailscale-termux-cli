@@ -1,0 +1,63 @@
+Enable Taildrive hosting as the Termux app UID.
+
+--- a/drive/remote_unix.go
++++ b/drive/remote_unix.go
+@@ -1,7 +1,7 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build unix
++//go:build unix && !(android && ts_termux)
+ 
+ package drive
+ 
+--- a/cmd/tailscaled/tailscaled_drive.go
++++ b/cmd/tailscaled/tailscaled_drive.go
+@@ -9,6 +9,7 @@
+ 	"errors"
+ 	"fmt"
+ 
++	"tailscale.com/drive"
+ 	"tailscale.com/drive/driveimpl"
+ 	"tailscale.com/tsd"
+ 	"tailscale.com/types/logger"
+@@ -19,11 +20,21 @@
+ 	subCommands["serve-taildrive"] = &serveDriveFunc
+ 
+ 	hookSetSysDrive.Set(func(sys *tsd.System, logf logger.Logf) {
+-		sys.Set(driveimpl.NewFileSystemForRemote(logf))
++		fs, err := newDriveFileSystemForRemote(logf)
++		if err != nil {
++			logf("taildrive: unable to initialize file server: %v", err)
++			return
++		}
++		sys.Set(fs)
+ 	})
+ 	hookSetWgEnginConfigDrive.Set(func(conf *wgengine.Config, logf logger.Logf) {
+ 		conf.DriveForLocal = driveimpl.NewFileSystemForLocal(logf)
+ 	})
++}
++
++// Android Termux replaces this factory during initialization.
++var newDriveFileSystemForRemote = func(logf logger.Logf) (drive.FileSystemForRemote, error) {
++	return driveimpl.NewFileSystemForRemote(logf), nil
+ }
+ 
+ var serveDriveFunc = serveDrive
+--- a/ipn/ipnlocal/local.go
++++ b/ipn/ipnlocal/local.go
+@@ -1450,6 +1450,14 @@
+ 		}
+ 	}
+ 	b.ctxCancel(errShutdown)
++	// Termux owns an in-process file server instead of Unix user servers.
++	if runtime.GOOS == "android" {
++		if fs, ok := b.sys.DriveForRemote.GetOK(); ok {
++			if err := fs.Close(); err != nil {
++				b.logf("taildrive: close file server: %v", err)
++			}
++		}
++	}
+ 	b.currentNode().shutdown(errShutdown)
+ 	b.extHost.Shutdown()
+ 	b.e.Close()

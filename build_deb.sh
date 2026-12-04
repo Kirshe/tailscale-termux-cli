@@ -71,6 +71,8 @@ binaries_are_current() {
     local arch="$1"
     [ -f "$BIN_DIR/$arch/tailscale" ] || return 1
     [ -f "$BIN_DIR/$arch/tailscaled" ] || return 1
+    # A same-version cache predating the Taildrive patch must be rebuilt too.
+    grep -aq 'termux-taildrive: serving as app UID' "$BIN_DIR/$arch/tailscaled" || return 1
     # With no pinned upstream version there is nothing to compare against.
     [ -n "$SRC_VERSION" ] || return 0
     # Without this check a stale binary gets packaged under a fresh version

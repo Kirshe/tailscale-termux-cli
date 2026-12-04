@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       ts_version:
-        description: 'Tailscale Version (e.g., v1.96.5)'
+        description: 'Tailscale Version (e.g., v1.106.0)'
         required: true
-        default: 'v1.96.5'
+        default: 'v1.106.0'
   workflow_call:
     inputs:
       ts_version:
-        description: 'Tailscale Version (e.g., v1.96.5)'
+        description: 'Tailscale Version (e.g., v1.106.0)'
         required: true
         type: string
 
@@ -81,6 +81,10 @@ jobs:
         run: |
           chmod +x ./build_deb.sh ./build.sh
           ./build_deb.sh ${{ matrix.arch }}
+
+      - name: Test Taildrive adapter and upstream WebDAV behavior
+        if: matrix.arch == 'aarch64'
+        run: bash scripts/test-taildrive.sh tailscale_src
 
       - name: Upload Artifacts for ${{ matrix.arch }}
         uses: actions/upload-artifact@v7

@@ -16,7 +16,7 @@ tailscale/
   tailscaled.conf          $PREFIX/etc/tailscale/tailscaled.conf
   sv/tailscaled.run.in     runit service template
   000*.patch               the Android patches, as patch(1) input
-generate-patches.sh        regenerates those .patch files from ../patches/*.go
+generate-patches.sh        regenerates patches from ../patches/ sources and wiring
 ```
 
 ## How to submit
@@ -45,7 +45,14 @@ leave policy to the user, so the extras this project ships are **not** here:
 | Pinned DNS resolver | Gone from this project too. Tailscale 1.104.0 resolves through Android's own resolver daemon (`feature/androiddns`), so there is nothing left to pin. |
 | Interface-discovery and DNS patches | Not Tailscale's problem to solve twice. `feature/androidbin` and `feature/androiddns` ship upstream as of 1.104.0, and the Go toolchain Termux builds with already carries the netlink and `resolv.conf` fixes — which is a better fix than either, since it enumerates the real interface list. |
 
-What is left is one small patch: the argv/socket one. Upstream made the default
+This recipe also includes experimental Taildrive hosting, compiled with
+`ts_termux`: files are served as Termux's app UID, with upstream permissions
+and an authenticated internal file server. It does not enable any shares by
+default; users must configure their tailnet policy and explicitly share a
+directory. Root execution of the file server is refused. See the main README
+for setup and storage limitations.
+
+The argv/socket patch remains too. Upstream made the default
 socket path absolute on Android in 1.104.0, so even that is close to
 unnecessary; it survives here only to drop a duplicated `argv[1]` that some
 Termux configurations pass.
@@ -61,7 +68,8 @@ Android out of the box instead of patched by hand at build time.
 
 ## Keeping the patches in sync
 
-`000*.patch` are generated. Edit `../patches/*.go` and re-run:
+`000*.patch` are generated. Edit `../patches/*.go` or the upstream wiring in
+`../patches/taildrive-termux.patch` and re-run:
 
 ```bash
 ./termux-packages/generate-patches.sh

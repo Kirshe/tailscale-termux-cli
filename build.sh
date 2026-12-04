@@ -9,12 +9,12 @@ echo "=============================="
 
 # 1. Check for build tools
 MISSING=""
-for tool in go git wget tar sha256sum; do
+for tool in go git wget tar sha256sum patch; do
     command -v "$tool" >/dev/null 2>&1 || MISSING="$MISSING $tool"
 done
 if [ -n "$MISSING" ]; then
     echo "Error: missing required tools:$MISSING"
-    echo "Install them in Termux with 'pkg install golang git wget tar coreutils'."
+    echo "Install them in Termux with 'pkg install golang git wget tar coreutils patch'."
     exit 1
 fi
 
@@ -323,6 +323,9 @@ cp "$PATCH_DIR/fix_args_android.go" "$SRC_DIR/cmd/tailscaled/"
 cp "$PATCH_DIR/fix_args_android.go" "$SRC_DIR/cmd/tailscale/"
 cp "$PATCH_DIR/fix_socks5_auth.go" "$SRC_DIR/cmd/tailscaled/"
 
+echo "-> Enabling Taildrive hosting as the Termux app UID..."
+bash "$WORKDIR/scripts/apply-taildrive-patches.sh" "$SRC_DIR"
+
 echo "-> Enabling cert endpoint on Android..."
 # Both substitutions are idempotent: after the first pass there is no
 # "!android && " or " || android" left to match.
@@ -355,7 +358,7 @@ cd "$SRC_DIR"
 
 # 5. Compiling
 echo "[3/3] Compiling binaries..."
-TAGS="ts_no_clipboard,ts_omit_taildrop,ts_omit_systray,ts_omit_kube,ts_omit_aws,ts_omit_bird,ts_omit_desktop_sessions,ts_omit_networkmanager,ts_omit_sdnotify,ts_omit_ssh"
+TAGS="ts_termux,ts_no_clipboard,ts_omit_taildrop,ts_omit_systray,ts_omit_kube,ts_omit_aws,ts_omit_bird,ts_omit_desktop_sessions,ts_omit_networkmanager,ts_omit_sdnotify,ts_omit_ssh"
 
 # Fail the build if a patch silently dropped out of the binary.
 #
@@ -373,12 +376,13 @@ verify_patched() {
     grep -aq "$TERMUX_PREFIX/etc/resolv.conf" "$bin" || missing="$missing go-toolchain"
     grep -aq "\[Termux\]" "$bin" || missing="$missing hostinfo"
     grep -aq "TS_SOCKS5_USER" "$bin" || missing="$missing socks5-auth"
+    grep -aq "termux-taildrive: serving as app UID" "$bin" || missing="$missing taildrive"
     if [ -n "$missing" ]; then
         echo "Error: $arch/tailscaled is missing patches:$missing"
         echo "       Refusing to publish an unpatched binary."
         return 1
     fi
-    echo "-> $arch: Go toolchain, hostinfo and SOCKS5 auth patches verified in binary."
+    echo "-> $arch: Go toolchain, hostinfo, SOCKS5 auth and Taildrive patches verified in binary."
 }
 
 # Every target is GOOS=android, which is what makes Termux's standard-library
