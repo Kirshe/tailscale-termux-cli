@@ -51,13 +51,14 @@ termux_step_make() {
 	# -checklinkname=0 it required.
 
 	# Subsystems that cannot work, or make no sense, on a phone.
-	local _TAGS="ts_no_clipboard,ts_omit_taildrop,ts_omit_systray,ts_omit_kube"
+	local _TAGS="ts_termux,ts_no_clipboard,ts_omit_taildrop,ts_omit_systray,ts_omit_kube"
 	_TAGS+=",ts_omit_aws,ts_omit_bird,ts_omit_desktop_sessions"
 	_TAGS+=",ts_omit_networkmanager,ts_omit_sdnotify,ts_omit_ssh"
 
 	local _LDFLAGS="-s -w"
 
 	go build -trimpath -tags "$_TAGS" -ldflags "$_LDFLAGS" -buildmode=pie -o tailscaled ./cmd/tailscaled
+	grep -aq 'termux-taildrive: serving as app UID' tailscaled || termux_error_exit "Taildrive app-UID adapter missing"
 	go build -trimpath -tags "$_TAGS" -ldflags "$_LDFLAGS" -buildmode=pie -o tailscale ./cmd/tailscale
 }
 

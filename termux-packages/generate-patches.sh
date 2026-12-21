@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerate the termux-packages patch files from patches/*.go.
+# Regenerate package patches from patches/*.go and taildrive-termux.patch.
 #
 # termux-packages applies `*.patch` files with `patch -p1`, so the added-file
 # patches here have to be kept in step with the real sources in patches/.
@@ -30,9 +30,13 @@ emit() {
     echo "  wrote $out ($(wc -l < "$src") lines)"
 }
 
-# Only the argv/socket patch: Termux's own Go carries the netmon and resolver
-# fixes, so a package built inside termux-packages needs neither from us.
+# Termux's own Go carries the netmon and resolver fixes. Taildrive additionally
+# needs our app-UID policy and file-server adapter.
 emit patches/fix_args_android.go cmd/tailscaled/fix_args_android.go 0001-add-android-args-patch-tailscaled.patch
 emit patches/fix_args_android.go cmd/tailscale/fix_args_android.go  0002-add-android-args-patch-tailscale.patch
+cp patches/taildrive-termux.patch "$OUT/0003-enable-termux-taildrive.patch"
+emit patches/drive_remote_android_termux.go drive/remote_android_termux.go 0004-taildrive-app-uid.patch
+emit patches/drive_termux.go drive/driveimpl/termux.go 0005-taildrive-file-server.patch
+emit patches/fix_taildrive_android.go cmd/tailscaled/fix_taildrive_android.go 0006-taildrive-factory.patch
 
 echo "Done. Verify with: patch -p1 --dry-run -d <tailscale-src> < $OUT/0001-*.patch"

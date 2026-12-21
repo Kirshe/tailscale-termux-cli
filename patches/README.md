@@ -7,6 +7,20 @@ actually has.
 
 ## Still needed
 
+* **`taildrive-termux.patch`, `drive_remote_android_termux.go`,
+  `drive_termux.go`, `fix_taildrive_android.go`** — experimental Taildrive
+  hosting with the `ts_termux` tag. Android's Unix classification otherwise
+  enables local-user impersonation, but `ipnserver.actor.Username()` rejects
+  Android, causing HTTP 500 on share creation. The patch disables impersonation
+  only for Android Termux builds and selects an adapter owning upstream's
+  token-protected `FileServer`. Share updates and state restoration update both
+  the file server and the remote share router; backend shutdown closes the
+  server. Root is refused and Taildrive grants remain enforced. Run
+  `bash scripts/test-taildrive.sh <disposable-upstream-source>` for host-side
+  regression tests. Wiring is checked against v1.104.0 and v1.106.0 and must be
+  reviewed when upstream changes; `scripts/apply-taildrive-patches.sh` refuses
+  source trees where it cannot apply or recognize the complete patch.
+
 * **`fix_socks5_auth.go`** — upstream's `socks5.Server` has `Username` and
   `Password` fields that `cmd/tailscaled` never sets, verified again in 1.104.0.
   Android's loopback is not per-app isolated, so an unauthenticated proxy on
